@@ -94,15 +94,14 @@ data class GlyphSettings(
     val customAutoOffMinutes: Int = 45,
     val chargeCompleteAction: ChargeCompleteAction = ChargeCompleteAction.TURN_OFF,
     val chargeCompleteZone: GlyphZone = GlyphZone.ZONE_A,
-    val chargeFullThreshold: Int = 100,
+    val chargeFullThreshold: Int = 70,
     val chargeCompleteTimerPreset: ChargeCompleteTimerPreset = ChargeCompleteTimerPreset.OFF,
     val customChargeCompleteTimerMinutes: Int = 30,
     val keepGlyphOn: Boolean = false,
     val serviceMode: ServiceMode = ServiceMode.MANUAL
 ) {
     fun isChargeCompleteTimerEligible(battery: BatterySnapshot): Boolean {
-        return !keepGlyphOn &&
-            chargeCompleteAction != ChargeCompleteAction.TURN_OFF &&
+        return chargeCompleteAction != ChargeCompleteAction.TURN_OFF &&
             battery.isChargeComplete(this)
     }
 }
@@ -166,18 +165,13 @@ object GlyphStateReducer {
         if (serviceStopping) {
             return GlyphDecision(GlyphRenderTarget.Off, GlyphBlockReason.SERVICE_STOPPING)
         }
-        if (settings.keepGlyphOn) {
-            return GlyphDecision(
-                GlyphRenderTarget.Battery(
-                    percent = snapshot.percent,
-                    settings = effectiveSettings(settings, snapshot.isPluggedIn)
-                )
-            )
-        }
-        if (timerExpired) {
+        if (timerExpired && !settings.keepGlyphOn) {
             return GlyphDecision(GlyphRenderTarget.Off, GlyphBlockReason.TIMER_EXPIRED)
         }
-        if (settings.serviceMode == ServiceMode.CHARGING_ONLY && !snapshot.isPluggedIn) {
+        if (!settings.keepGlyphOn &&
+            settings.serviceMode == ServiceMode.CHARGING_ONLY &&
+            !snapshot.isPluggedIn
+        ) {
             return GlyphDecision(GlyphRenderTarget.Off, GlyphBlockReason.NOT_PLUGGED_IN)
         }
 
@@ -191,6 +185,15 @@ object GlyphStateReducer {
                 )
             }
             return GlyphDecision(GlyphRenderTarget.ChargeComplete(settings))
+        }
+
+        if (settings.keepGlyphOn) {
+            return GlyphDecision(
+                GlyphRenderTarget.Battery(
+                    percent = snapshot.percent,
+                    settings = effectiveSettings(settings, snapshot.isPluggedIn)
+                )
+            )
         }
 
         return GlyphDecision(

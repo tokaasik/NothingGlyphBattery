@@ -88,9 +88,9 @@ class SettingsStore(context: Context) {
                 ?: ChargeCompleteAction.TURN_OFF,
             chargeCompleteZone = prefs[CHARGE_COMPLETE_ZONE]?.let { runCatching { GlyphZone.valueOf(it) }.getOrNull() }
                 ?: GlyphZone.ZONE_A,
-            chargeFullThreshold = (prefs[CHARGE_FULL_THRESHOLD] ?: 100)
+            chargeFullThreshold = (prefs[CHARGE_FULL_THRESHOLD] ?: 70)
                 .takeIf(SUPPORTED_CHARGE_THRESHOLDS::contains)
-                ?: 100,
+                ?: 70,
             chargeCompleteTimerPreset = prefs[CHARGE_COMPLETE_TIMER_PRESET]?.let {
                 runCatching { ChargeCompleteTimerPreset.valueOf(it) }.getOrNull()
             } ?: ChargeCompleteTimerPreset.OFF,
@@ -171,7 +171,7 @@ class SettingsStore(context: Context) {
     }
 
     suspend fun updateChargeFullThreshold(threshold: Int) {
-        val normalized = threshold.takeIf(SUPPORTED_CHARGE_THRESHOLDS::contains) ?: 100
+        val normalized = threshold.takeIf(SUPPORTED_CHARGE_THRESHOLDS::contains) ?: 70
         context.dataStore.edit { it[CHARGE_FULL_THRESHOLD] = normalized }
     }
 
