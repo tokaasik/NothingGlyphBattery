@@ -204,7 +204,7 @@ class GlyphController(context: Context) {
             return@withContext when (target) {
                 GlyphRenderTarget.Off -> writeFrame(offFrame())
                 is GlyphRenderTarget.ChargeComplete -> writeFrame(
-                    GlyphFrames.phone4aBattery(70, target.settings.brightness)
+                    GlyphFrames.phone4aChargeComplete(target.settings)
                 )
                 is GlyphRenderTarget.Battery -> renderPhone4aBattery(target.percent, target.settings)
             }
@@ -266,29 +266,30 @@ class GlyphController(context: Context) {
     }
 
     private fun renderBattery(percent: Int, settings: GlyphSettings): Boolean {
+        return renderBattery(GlyphFrames.animationFrames(percent, settings), settings)
+    }
+
+    private fun renderBattery(
+        frames: GlyphFrames.AnimationFrames,
+        settings: GlyphSettings
+    ): Boolean {
         if (settings.animationMode == AnimationMode.NONE) {
-            return writeFrame(GlyphFrames.static(percent, settings))
+            return writeFrame(frames.staticFrame)
         }
 
         if (settings.animationMode.keepsFilledLeds) {
-            val (_, next) = GlyphFrames.progressChannels(percent, settings)
-            if (next == null) return writeFrame(GlyphFrames.progress(percent, settings, 0))
-            if (!writeFrame(GlyphFrames.progress(percent, settings, 0))) return false
+            if (!writeFrame(frames.progress(0))) return false
+            if (frames.nextChannel == null) return true
+        } else {
+            if (frames.activeChannels.isEmpty()) {
+                return writeFrame(offFrame())
+            }
+            if (!writeFrame(frames.staticFrame)) return false
         }
-
-        val activeChannels = GlyphFrames.activeChannels(percent, settings)
-        if (activeChannels.isEmpty()) {
-            return writeFrame(offFrame())
-        }
-
-        // Confirm that the session can accept a complete frame before reporting success to the
-        // service. Later animation frames still use the same serialized renderer thread.
-        if (!settings.animationMode.keepsFilledLeds &&
-            !writeFrame(GlyphFrames.static(percent, settings))) return false
 
         animationJob = rendererScope.launch {
             try {
-                runAnimation(percent, settings)
+                runAnimation(settings, frames)
             } catch (_: CancellationException) {
                 // A newer render target owns the next frame.
             } catch (error: Exception) {
@@ -302,7 +303,7 @@ class GlyphController(context: Context) {
 
     private fun renderPhone4aBattery(percent: Int, settings: GlyphSettings): Boolean {
         if (percent > 10) {
-            return writeFrame(GlyphFrames.phone4aBattery(percent, settings.brightness))
+            return renderBattery(GlyphFrames.phone4aAnimationFrames(percent, settings), settings)
         }
 
         val criticalFrame = GlyphFrames.phone4aCritical(settings.brightness)
@@ -331,47 +332,54 @@ class GlyphController(context: Context) {
 
     private fun offFrame(): IntArray = GlyphFrames.off(frameChannelCount())
 
-    private suspend fun runAnimation(percent: Int, settings: GlyphSettings) {
+    private suspend fun runAnimation(
+        settings: GlyphSettings,
+        frames: GlyphFrames.AnimationFrames
+    ) {
         when (settings.animationMode) {
-            AnimationMode.BREATHING -> animateBreathing(percent, settings)
-            AnimationMode.BLINKING -> animateBlinking(percent, settings)
-            AnimationMode.WAVE -> animateWave(percent, settings)
-            AnimationMode.HOURGLASS -> animateHourglass(percent, settings)
-            AnimationMode.SMOOTH_FILL -> animateSmoothFill(percent, settings)
+            AnimationMode.BREATHING -> animateBreathing(frames, settings)
+            AnimationMode.BLINKING -> animateBlinking(frames, settings)
+            AnimationMode.WAVE -> animateWave(frames, settings)
+            AnimationMode.HOURGLASS -> animateHourglass(frames, settings)
+            AnimationMode.SMOOTH_FILL -> animateSmoothFill(frames, settings)
             AnimationMode.NONE -> Unit
             AnimationMode.PROGRESS_BREATHING,
             AnimationMode.PROGRESS_BLINKING,
             AnimationMode.PROGRESS_WAVE,
             AnimationMode.PROGRESS_HOURGLASS,
-            AnimationMode.PROGRESS_SMOOTH_FILL -> animateProgress(percent, settings)
+            AnimationMode.PROGRESS_SMOOTH_FILL -> animateProgress(frames, settings)
         }
     }
 
-    private suspend fun animateProgress(percent: Int, settings: GlyphSettings) {
-        val maxIntensity = GlyphFrames.intensity(settings.brightness)
+    private suspend fun animateProgress(
+        frames: GlyphFrames.AnimationFrames,
+        settings: GlyphSettings
+    ) {
         var elapsed = 0L
         while (currentCoroutineContext().isActive) {
             val factor = ProgressAnimation.factor(settings.animationMode, elapsed)
-            requireFrameWrite(GlyphFrames.progress(percent, settings, (factor * maxIntensity).roundToInt()))
+            requireFrameWrite(frames.progress((factor * frames.maxIntensity).roundToInt()))
             delay(delayMs(ProgressAnimation.FRAME_MS, settings))
             elapsed += ProgressAnimation.FRAME_MS
         }
     }
 
-    private suspend fun animateBreathing(percent: Int, settings: GlyphSettings) {
-        val groups = GlyphFrames.activeZoneGroups(percent, settings)
-        val maxIntensity = GlyphFrames.intensity(settings.brightness)
+    private suspend fun animateBreathing(
+        frames: GlyphFrames.AnimationFrames,
+        settings: GlyphSettings
+    ) {
         val stepDelay = delayMs(40, settings)
         val steps = 50
 
         while (currentCoroutineContext().isActive) {
-            for (group in groups) {
+            for (group in frames.activeGroups) {
                 for (step in 0 until steps) {
                     currentCoroutineContext().ensureActive()
                     val phase = step.toDouble() / steps
                     val factor = (sin(phase * 2 * Math.PI - Math.PI / 2) + 1) / 2
-                    val intensity = (factor * maxIntensity).roundToInt().coerceIn(0, maxIntensity)
-                    requireFrameWrite(GlyphFrames.channels(group, intensity))
+                    val intensity = (factor * frames.maxIntensity)
+                        .roundToInt().coerceIn(0, frames.maxIntensity)
+                    requireFrameWrite(frames.channels(group, intensity))
                     delay(stepDelay)
                 }
             }
@@ -379,20 +387,24 @@ class GlyphController(context: Context) {
         }
     }
 
-    private suspend fun animateBlinking(percent: Int, settings: GlyphSettings) {
-        val onFrame = GlyphFrames.static(percent, settings)
+    private suspend fun animateBlinking(
+        frames: GlyphFrames.AnimationFrames,
+        settings: GlyphSettings
+    ) {
         val interval = delayMs(500, settings)
         while (currentCoroutineContext().isActive) {
-            requireFrameWrite(onFrame)
+            requireFrameWrite(frames.staticFrame)
             delay(interval)
             requireFrameWrite(offFrame())
             delay(interval)
         }
     }
 
-    private suspend fun animateWave(percent: Int, settings: GlyphSettings) {
-        val channels = GlyphFrames.activeChannels(percent, settings)
-        val intensity = GlyphFrames.intensity(settings.brightness)
+    private suspend fun animateWave(
+        frames: GlyphFrames.AnimationFrames,
+        settings: GlyphSettings
+    ) {
+        val channels = frames.activeChannels
         val windowSize = (channels.size / 3).coerceAtLeast(1)
         val stepDelay = delayMs(80, settings)
         var position = 0
@@ -402,35 +414,39 @@ class GlyphController(context: Context) {
             val window = (0 until windowSize).map { offset ->
                 channels[(position + offset).coerceIn(0, channels.lastIndex)]
             }
-            requireFrameWrite(GlyphFrames.channels(window, intensity))
+            requireFrameWrite(frames.channels(window, frames.maxIntensity))
             delay(stepDelay)
             position += direction
             if (position >= channels.size - windowSize || position <= 0) direction = -direction
         }
     }
 
-    private suspend fun animateHourglass(percent: Int, settings: GlyphSettings) {
-        val channels = GlyphFrames.activeChannels(percent, settings)
-        val intensity = GlyphFrames.intensity(settings.brightness)
+    private suspend fun animateHourglass(
+        frames: GlyphFrames.AnimationFrames,
+        settings: GlyphSettings
+    ) {
+        val channels = frames.activeChannels
         val stepDelay = delayMs(80, settings)
 
         while (currentCoroutineContext().isActive) {
             for (index in channels.indices) {
-                requireFrameWrite(GlyphFrames.channels(channels.take(index + 1), intensity))
+                requireFrameWrite(frames.channels(channels.take(index + 1), frames.maxIntensity))
                 delay(stepDelay)
             }
             delay(delayMs(400, settings))
             for (index in channels.indices) {
-                requireFrameWrite(GlyphFrames.channels(channels.drop(index + 1), intensity))
+                requireFrameWrite(frames.channels(channels.drop(index + 1), frames.maxIntensity))
                 delay(stepDelay)
             }
             delay(delayMs(250, settings))
         }
     }
 
-    private suspend fun animateSmoothFill(percent: Int, settings: GlyphSettings) {
-        val channels = GlyphFrames.activeChannels(percent, settings)
-        val maxIntensity = GlyphFrames.intensity(settings.brightness)
+    private suspend fun animateSmoothFill(
+        frames: GlyphFrames.AnimationFrames,
+        settings: GlyphSettings
+    ) {
+        val channels = frames.activeChannels
         val rampSteps = 5
         val rampDelay = delayMs(35, settings)
 
@@ -438,8 +454,8 @@ class GlyphController(context: Context) {
             for (index in channels.indices) {
                 for (step in 1..rampSteps) {
                     currentCoroutineContext().ensureActive()
-                    val frame = GlyphFrames.channels(channels.take(index), maxIntensity)
-                    frame[channels[index]] = maxIntensity * step / rampSteps
+                    val frame = frames.channels(channels.take(index), frames.maxIntensity)
+                    frame[channels[index]] = frames.maxIntensity * step / rampSteps
                     requireFrameWrite(frame)
                     delay(rampDelay)
                 }

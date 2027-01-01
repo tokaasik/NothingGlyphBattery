@@ -7,6 +7,26 @@ import com.nothing.glyphbattery.model.GlyphSettings
 import com.nothing.glyphbattery.model.GlyphZone
 
 internal object GlyphFrames {
+    internal data class AnimationFrames(
+        val channelCount: Int,
+        val staticFrame: IntArray,
+        val activeChannels: List<Int>,
+        val activeGroups: List<List<Int>>,
+        val completedChannels: List<Int>,
+        val nextChannel: Int?,
+        val maxIntensity: Int
+    ) {
+        fun channels(channels: Collection<Int>, intensity: Int): IntArray {
+            return GlyphFrames.channels(channels, intensity, channelCount)
+        }
+
+        fun progress(nextIntensity: Int): IntArray {
+            return channels(completedChannels, maxIntensity).also { frame ->
+                nextChannel?.let { frame[it] = nextIntensity.coerceIn(0, maxIntensity) }
+            }
+        }
+    }
+
     const val CHANNEL_COUNT = 36
     const val PHONE_4A_CHANNEL_COUNT = 6
     private const val MAX_INTENSITY = 4000
@@ -23,15 +43,43 @@ internal object GlyphFrames {
     }
 
     fun phone4aBattery(percent: Int, brightness: Int): IntArray {
-        val frame = off(PHONE_4A_CHANNEL_COUNT)
-        val level = percent.coerceIn(0, 70)
-        if (level <= 10) return frame
+        return phone4aAnimationFrames(
+            percent,
+            GlyphSettings(brightness = brightness)
+        ).staticFrame
+    }
 
-        val activeLedCount = ((level - 1) / 10).coerceIn(1, PHONE_4A_CHANNEL_COUNT)
-        PHONE_4A_BOTTOM_TO_TOP_CHANNELS.take(activeLedCount).forEach { channel ->
-            frame[channel] = intensity(brightness)
-        }
-        return frame
+    fun animationFrames(percent: Int, settings: GlyphSettings): AnimationFrames {
+        val (completed, next) = progressChannels(percent, settings)
+        return AnimationFrames(
+            channelCount = CHANNEL_COUNT,
+            staticFrame = static(percent, settings),
+            activeChannels = activeChannels(percent, settings),
+            activeGroups = activeZoneGroups(percent, settings),
+            completedChannels = completed,
+            nextChannel = next,
+            maxIntensity = intensity(settings.brightness)
+        )
+    }
+
+    fun phone4aAnimationFrames(percent: Int, settings: GlyphSettings): AnimationFrames {
+        val levelAboveScaleStart = (percent.coerceIn(10, 70) - 10)
+        val completedCount = (levelAboveScaleStart / 10).coerceIn(0, PHONE_4A_CHANNEL_COUNT)
+        val activeCount = ((levelAboveScaleStart + 9) / 10).coerceIn(0, PHONE_4A_CHANNEL_COUNT)
+        val completed = PHONE_4A_BOTTOM_TO_TOP_CHANNELS.take(completedCount)
+        val active = PHONE_4A_BOTTOM_TO_TOP_CHANNELS.take(activeCount)
+        val next = PHONE_4A_BOTTOM_TO_TOP_CHANNELS.getOrNull(completedCount)
+        val maxIntensity = intensity(settings.brightness)
+
+        return AnimationFrames(
+            channelCount = PHONE_4A_CHANNEL_COUNT,
+            staticFrame = channels(active, maxIntensity, PHONE_4A_CHANNEL_COUNT),
+            activeChannels = active,
+            activeGroups = listOf(active).filter(List<Int>::isNotEmpty),
+            completedChannels = completed,
+            nextChannel = next,
+            maxIntensity = maxIntensity
+        )
     }
 
     fun phone4aCritical(brightness: Int): IntArray {
@@ -40,6 +88,10 @@ internal object GlyphFrames {
             intensity(brightness),
             PHONE_4A_CHANNEL_COUNT
         )
+    }
+
+    fun phone4aChargeComplete(settings: GlyphSettings): IntArray {
+        return chargeComplete(settings).copyOf(PHONE_4A_CHANNEL_COUNT)
     }
 
     fun static(percent: Int, settings: GlyphSettings): IntArray {
