@@ -69,6 +69,43 @@ class GlyphFramesTest {
     }
 
     @Test
+    fun `Phone 4a animation frames use six channels and configured brightness`() {
+        val frames = GlyphFrames.phone4aAnimationFrames(
+            40,
+            GlyphSettings(brightness = 40)
+        )
+
+        assertEquals(GlyphFrames.PHONE_4A_CHANNEL_COUNT, frames.channelCount)
+        assertEquals(6, frames.staticFrame.size)
+        assertEquals(3, frames.staticFrame.count { it == 1600 })
+        assertEquals(listOf(5, 4, 3), frames.completedChannels)
+        assertEquals(2, frames.nextChannel)
+        assertEquals(3, frames.progress(0).count { it == 1600 })
+        assertEquals(4, frames.progress(800).count { it > 0 })
+        assertTrue(frames.progress(800).all { it in 0..1600 })
+    }
+
+    @Test
+    fun `Phone 4a charge completion honors the configured turn-off action`() {
+        val turnOff = GlyphFrames.phone4aChargeComplete(
+            GlyphSettings(chargeCompleteAction = ChargeCompleteAction.TURN_OFF)
+        )
+        val allZones = GlyphFrames.phone4aChargeComplete(
+            GlyphSettings(chargeCompleteAction = ChargeCompleteAction.ALL_ZONES)
+        )
+        val zoneC = GlyphFrames.phone4aChargeComplete(
+            GlyphSettings(
+                chargeCompleteAction = ChargeCompleteAction.SINGLE_ZONE,
+                chargeCompleteZone = GlyphZone.ZONE_C
+            )
+        )
+
+        assertTrue(turnOff.all { it == 0 })
+        assertEquals(6, allZones.count { it == 400 })
+        assertEquals(6, zoneC.count { it == 400 })
+    }
+
+    @Test
     fun `low nonzero battery lights exactly one channel without stale channels`() {
         val settings = GlyphSettings(
             fillMode = FillMode.SINGLE,
