@@ -24,6 +24,27 @@ class GlyphStateReducerTest {
     }
 
     @Test
+    fun `always-on Glyph bypasses off timers charging-only mode and charge completion`() {
+        val settings = GlyphSettings(
+            keepGlyphOn = true,
+            serviceMode = ServiceMode.CHARGING_ONLY,
+            chargeFullThreshold = 70,
+            chargeCompleteAction = ChargeCompleteAction.TURN_OFF
+        )
+
+        val decision = GlyphStateReducer.reduce(
+            settings,
+            BatterySnapshot(100, isPluggedIn = false, isFullStatus = true),
+            timerExpired = true,
+            chargeCompleteTimerExpired = true
+        )
+
+        assertEquals(GlyphRenderTarget.Battery(100, settings), decision.target)
+        assertNull(decision.blockReason)
+        assertFalse(settings.isChargeCompleteTimerEligible(BatterySnapshot(100, true, true)))
+    }
+
+    @Test
     fun `charging only is off immediately after unplugging at full charge`() {
         val settings = GlyphSettings(
             serviceMode = ServiceMode.CHARGING_ONLY,

@@ -99,6 +99,9 @@ class GlyphController(context: Context) {
 
     private var animationJob: Job? = null
 
+    @Volatile
+    private var phone4a = false
+
     fun init() {
         if (!initialized.compareAndSet(false, true)) return
         val generation = connectionGeneration.incrementAndGet()
@@ -110,7 +113,18 @@ class GlyphController(context: Context) {
             manager.init(object : GlyphManager.Callback {
                 override fun onServiceConnected(componentName: ComponentName?) {
                     if (released.get() || generation != connectionGeneration.get()) return
-                    if (!Common.is24111()) {
+                    val device = when {
+                        Common.is25111() -> {
+                            phone4a = true
+                            Glyph.DEVICE_25111
+                        }
+                        Common.is24111() -> {
+                            phone4a = false
+                            Glyph.DEVICE_24111
+                        }
+                        else -> null
+                    }
+                    if (device == null) {
                         sessionReady = false
                         publishConnection(generation, GlyphConnectionState.Error(
                             GlyphConnectionError.UNSUPPORTED_DEVICE
@@ -119,7 +133,7 @@ class GlyphController(context: Context) {
                     }
 
                     val authorized = runCatching {
-                        manager.register(Glyph.DEVICE_24111)
+                        manager.register(device)
                     }.onFailure { error ->
                         Log.e(TAG, "Glyph authorization failed", error)
                     }.getOrDefault(false)
@@ -186,8 +200,18 @@ class GlyphController(context: Context) {
         stopAnimationInternal()
         if (!sessionReady || released.get()) return@withContext false
 
+        if (phone4a) {
+            return@withContext when (target) {
+                GlyphRenderTarget.Off -> writeFrame(offFrame())
+                is GlyphRenderTarget.ChargeComplete -> writeFrame(
+                    GlyphFrames.phone4aBattery(70, target.settings.brightness)
+                )
+                is GlyphRenderTarget.Battery -> renderPhone4aBattery(target.percent, target.settings)
+            }
+        }
+
         when (target) {
-            GlyphRenderTarget.Off -> writeFrame(GlyphFrames.off())
+            GlyphRenderTarget.Off -> writeFrame(offFrame())
             is GlyphRenderTarget.ChargeComplete -> writeFrame(
                 GlyphFrames.chargeComplete(target.settings)
             )
@@ -204,13 +228,13 @@ class GlyphController(context: Context) {
         if (!sessionReady || released.get()) return@withContext false
 
         val intensity = GlyphFrames.intensity(25)
-        val groups = listOf(
-            GlyphFrames.A_CHANNELS,
-            GlyphFrames.B_CHANNELS,
-            GlyphFrames.C_CHANNELS
-        )
+        val groups = if (phone4a) {
+            (5 downTo 0).map { channel -> listOf(channel) }
+        } else {
+            listOf(GlyphFrames.A_CHANNELS, GlyphFrames.B_CHANNELS, GlyphFrames.C_CHANNELS)
+        }
         for (group in groups) {
-            if (!writeFrame(GlyphFrames.channels(group, intensity))) {
+            if (!writeFrame(GlyphFrames.channels(group, intensity, frameChannelCount()))) {
                 writeOffBestEffort()
                 return@withContext false
             }
@@ -254,7 +278,7 @@ class GlyphController(context: Context) {
 
         val activeChannels = GlyphFrames.activeChannels(percent, settings)
         if (activeChannels.isEmpty()) {
-            return writeFrame(GlyphFrames.off())
+            return writeFrame(offFrame())
         }
 
         // Confirm that the session can accept a complete frame before reporting success to the
@@ -269,12 +293,43 @@ class GlyphController(context: Context) {
                 // A newer render target owns the next frame.
             } catch (error: Exception) {
                 Log.e(TAG, "Glyph animation failed", error)
-                writeFrame(GlyphFrames.off())
+                writeFrame(offFrame())
                 _runtimeFailures.tryEmit(Unit)
             }
         }
         return true
     }
+
+    private fun renderPhone4aBattery(percent: Int, settings: GlyphSettings): Boolean {
+        if (percent > 10) {
+            return writeFrame(GlyphFrames.phone4aBattery(percent, settings.brightness))
+        }
+
+        val criticalFrame = GlyphFrames.phone4aCritical(settings.brightness)
+        if (!writeFrame(criticalFrame)) return false
+        animationJob = rendererScope.launch {
+            try {
+                while (currentCoroutineContext().isActive) {
+                    delay(500L)
+                    requireFrameWrite(offFrame())
+                    delay(500L)
+                    requireFrameWrite(criticalFrame)
+                }
+            } catch (_: CancellationException) {
+                // A newer render target owns the next frame.
+            } catch (error: Exception) {
+                Log.e(TAG, "Phone (4a) low-battery warning failed", error)
+                writeOffBestEffort()
+                _runtimeFailures.tryEmit(Unit)
+            }
+        }
+        return true
+    }
+
+    private fun frameChannelCount(): Int =
+        if (phone4a) GlyphFrames.PHONE_4A_CHANNEL_COUNT else GlyphFrames.CHANNEL_COUNT
+
+    private fun offFrame(): IntArray = GlyphFrames.off(frameChannelCount())
 
     private suspend fun runAnimation(percent: Int, settings: GlyphSettings) {
         when (settings.animationMode) {
@@ -330,7 +385,7 @@ class GlyphController(context: Context) {
         while (currentCoroutineContext().isActive) {
             requireFrameWrite(onFrame)
             delay(interval)
-            requireFrameWrite(GlyphFrames.off())
+            requireFrameWrite(offFrame())
             delay(interval)
         }
     }
@@ -390,7 +445,7 @@ class GlyphController(context: Context) {
                 }
             }
             delay(delayMs(800, settings))
-            requireFrameWrite(GlyphFrames.off())
+            requireFrameWrite(offFrame())
             delay(delayMs(300, settings))
         }
     }
@@ -410,7 +465,7 @@ class GlyphController(context: Context) {
 
     private fun writeFrame(frame: IntArray, duringRelease: Boolean = false): Boolean {
         if (!sessionReady || (released.get() && !duringRelease)) return false
-        if (frame.size != GlyphFrames.CHANNEL_COUNT) {
+        if (frame.size != frameChannelCount()) {
             Log.e(TAG, "Rejected invalid Glyph frame with ${frame.size} channels")
             return false
         }
@@ -427,7 +482,7 @@ class GlyphController(context: Context) {
     private suspend fun writeOffBestEffort(duringRelease: Boolean = false): Boolean {
         if (!sessionReady) return true
         repeat(3) { attempt ->
-            if (writeFrame(GlyphFrames.off(), duringRelease)) return true
+            if (writeFrame(offFrame(), duringRelease)) return true
             if (attempt < 2) delay(50L)
         }
         return false

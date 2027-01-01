@@ -68,6 +68,9 @@
     <string name="timer_120">2 hours</string>
     <string name="timer_custom">Custom</string>
     <string name="timer_custom_hint">Minutes</string>
+    <string name="keep_glyph_on_title">Always-on Glyph</string>
+    <string name="keep_glyph_on">Keep Glyph illuminated</string>
+    <string name="keep_glyph_on_description">While the service is running, keep showing the battery bar while charging or unplugged. This overrides automatic off timers.</string>
 
     <!-- Fill Direction -->
     <string name="fill_direction">Fill Direction</string>

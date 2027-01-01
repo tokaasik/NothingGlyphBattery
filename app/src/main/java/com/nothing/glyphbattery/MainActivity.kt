@@ -141,6 +141,9 @@ class MainActivity : ComponentActivity() {
                     onUpdateCustomChargeCompleteTimerMinutes = {
                         scope.launch { settingsStore.updateCustomChargeCompleteTimerMinutes(it) }
                     },
+                    onUpdateKeepGlyphOn = {
+                        scope.launch { settingsStore.updateKeepGlyphOn(it) }
+                    },
                     onUpdateServiceMode = { mode ->
                         scope.launch {
                             settingsStore.updateServiceMode(mode)

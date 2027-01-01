@@ -8,16 +8,38 @@ import com.nothing.glyphbattery.model.GlyphZone
 
 internal object GlyphFrames {
     const val CHANNEL_COUNT = 36
+    const val PHONE_4A_CHANNEL_COUNT = 6
     private const val MAX_INTENSITY = 4000
 
     val A_CHANNELS = (30 downTo 20).toList()
     val B_CHANNELS = (31..35).toList()
     val C_CHANNELS = (0..19).toList()
+    private val PHONE_4A_BOTTOM_TO_TOP_CHANNELS = (5 downTo 0).toList()
 
-    fun off(): IntArray = IntArray(CHANNEL_COUNT)
+    fun off(channelCount: Int = CHANNEL_COUNT): IntArray = IntArray(channelCount)
 
     fun intensity(brightnessPercent: Int): Int {
         return brightnessPercent.coerceIn(0, 100) * MAX_INTENSITY / 100
+    }
+
+    fun phone4aBattery(percent: Int, brightness: Int): IntArray {
+        val frame = off(PHONE_4A_CHANNEL_COUNT)
+        val level = percent.coerceIn(0, 70)
+        if (level <= 10) return frame
+
+        val activeLedCount = ((level - 1) / 10).coerceIn(1, PHONE_4A_CHANNEL_COUNT)
+        PHONE_4A_BOTTOM_TO_TOP_CHANNELS.take(activeLedCount).forEach { channel ->
+            frame[channel] = intensity(brightness)
+        }
+        return frame
+    }
+
+    fun phone4aCritical(brightness: Int): IntArray {
+        return channels(
+            listOf(PHONE_4A_BOTTOM_TO_TOP_CHANNELS.first()),
+            intensity(brightness),
+            PHONE_4A_CHANNEL_COUNT
+        )
     }
 
     fun static(percent: Int, settings: GlyphSettings): IntArray {
@@ -140,8 +162,12 @@ internal object GlyphFrames {
             .filter(List<Int>::isNotEmpty)
     }
 
-    fun channels(channels: Collection<Int>, intensity: Int): IntArray {
-        return off().also { frame -> addAll(frame, channels, intensity) }
+    fun channels(
+        channels: Collection<Int>,
+        intensity: Int,
+        channelCount: Int = CHANNEL_COUNT
+    ): IntArray {
+        return off(channelCount).also { frame -> addAll(frame, channels, intensity) }
     }
 
     private fun orderedZones(direction: FillDirection): Triple<List<Int>, List<Int>, List<Int>> {

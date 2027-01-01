@@ -21,6 +21,7 @@ The app lights up Glyph LEDs on the back of your Nothing Phone to show how much 
 - **Animations** — the original five effects remain; five new “Filled + effect” modes keep completed LEDs on and animate only the next LED (with 20 LEDs at 50%, 10 are steady and LED 11 animates). Spatial effects become brightness variations on that one LED. The configured full-charge action still takes priority.
 - **Brightness & speed** — fully adjustable
 - **Auto-off timer** — LEDs turn off after a set time
+- **Keep Glyph illuminated** — optional setting bypasses automatic off timers while the service runs, whether charging or unplugged
 - **Full charge action** — choose what happens at a 70%, 80%, 90%, or 100% limit
 - **Full-charge timer** — optionally turn off the completion Glyph after 5–60 minutes or a custom 1–1440 minute interval; its deadline survives process death and reboot
 - **Service modes:**
@@ -56,6 +57,7 @@ Diagnostics instead of resetting timers with Stop/Start.
 ## Compatibility
 
 - Nothing Phone 3a/3a pro
+- Nothing Phone 4a (six white bar LEDs; critical battery blinks the bottom LED)
 - Android 14 or newer with the Nothing Glyph system service
 
 ## Build and Glyph authorization
