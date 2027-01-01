@@ -62,6 +62,7 @@ fun SettingsScreen(
     onUpdateChargeFullThreshold: (Int) -> Unit,
     onUpdateChargeCompleteTimerPreset: (ChargeCompleteTimerPreset) -> Unit,
     onUpdateCustomChargeCompleteTimerMinutes: (Int) -> Unit,
+    onUpdateKeepGlyphOn: (Boolean) -> Unit,
     onUpdateServiceMode: (ServiceMode) -> Unit,
     developerMode: Boolean,
     developerSwitchVisible: Boolean,
@@ -197,6 +198,19 @@ fun SettingsScreen(
                     customMinutes = settings.customAutoOffMinutes,
                     onSelect = onUpdateAutoOffTimer,
                     onUpdateCustomMinutes = onUpdateCustomAutoOffMinutes
+                )
+            }
+
+            SettingsSection(title = stringResource(R.string.keep_glyph_on_title)) {
+                Text(
+                    text = stringResource(R.string.keep_glyph_on_description),
+                    color = NothingLightGray,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                SettingsToggle(
+                    label = stringResource(R.string.keep_glyph_on),
+                    checked = settings.keepGlyphOn,
+                    onToggle = onUpdateKeepGlyphOn
                 )
             }
 

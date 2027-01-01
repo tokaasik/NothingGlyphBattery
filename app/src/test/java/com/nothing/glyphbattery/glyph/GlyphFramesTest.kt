@@ -39,6 +39,36 @@ class GlyphFramesTest {
     }
 
     @Test
+    fun `Phone 4a battery mapping fills six white channels in ten-percent steps`() {
+        val expectedCounts = mapOf(
+            11 to 1, 20 to 1, 21 to 2, 30 to 2, 31 to 3, 40 to 3,
+            41 to 4, 50 to 4, 51 to 5, 60 to 5, 61 to 6, 70 to 6, 100 to 6
+        )
+
+        expectedCounts.forEach { (percent, count) ->
+            val frame = GlyphFrames.phone4aBattery(percent, brightness = 100)
+
+            assertEquals("percent=$percent", GlyphFrames.PHONE_4A_CHANNEL_COUNT, frame.size)
+            assertEquals("percent=$percent", count, frame.count { it == 4000 })
+            assertEquals(
+                "percent=$percent",
+                (5 downTo 6 - count).toSet(),
+                frame.indices.filter { frame[it] == 4000 }.toSet()
+            )
+        }
+    }
+
+    @Test
+    fun `Phone 4a critical warning frame uses only the bottom white channel`() {
+        assertTrue(GlyphFrames.phone4aBattery(10, brightness = 100).all { it == 0 })
+
+        val critical = GlyphFrames.phone4aCritical(brightness = 100)
+
+        assertEquals(GlyphFrames.PHONE_4A_CHANNEL_COUNT, critical.size)
+        assertEquals(setOf(5), critical.indices.filter { critical[it] > 0 }.toSet())
+    }
+
+    @Test
     fun `low nonzero battery lights exactly one channel without stale channels`() {
         val settings = GlyphSettings(
             fillMode = FillMode.SINGLE,

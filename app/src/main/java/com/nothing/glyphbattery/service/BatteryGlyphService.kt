@@ -208,7 +208,8 @@ class BatteryGlyphService : Service() {
     private data class TimerConfiguration(
         val timer: AutoOffTimer,
         val customMinutes: Int,
-        val serviceMode: ServiceMode
+        val serviceMode: ServiceMode,
+        val keepGlyphOn: Boolean
     )
 
     private lateinit var glyphController: GlyphController
@@ -467,7 +468,8 @@ class BatteryGlyphService : Service() {
 
         fun shouldRunGeneralTimer(): Boolean {
             val value = settings ?: return false
-            return value.serviceMode != ServiceMode.CHARGING_ONLY || battery?.isPluggedIn == true
+            return !value.keepGlyphOn &&
+                (value.serviceMode != ServiceMode.CHARGING_ONLY || battery?.isPluggedIn == true)
         }
 
         fun synchronizeGeneralTimer(forceRestart: Boolean) {
@@ -596,7 +598,8 @@ class BatteryGlyphService : Service() {
                     val nextConfiguration = TimerConfiguration(
                         event.settings.autoOffTimer,
                         event.settings.customAutoOffMinutes,
-                        event.settings.serviceMode
+                        event.settings.serviceMode,
+                        event.settings.keepGlyphOn
                     )
                     val timerChanged = generalTimerConfiguration != nextConfiguration
                     settings = event.settings

@@ -68,6 +68,9 @@
     <string name="timer_120">2 часа</string>
     <string name="timer_custom">Вручную</string>
     <string name="timer_custom_hint">Минуты</string>
+    <string name="keep_glyph_on_title">Glyph всегда включён</string>
+    <string name="keep_glyph_on">Не выключать Glyph</string>
+    <string name="keep_glyph_on_description">Пока служба работает, показывать батарею при зарядке и без неё. Автоматические таймеры отключения не применяются.</string>
 
     <!-- Fill Direction -->
     <string name="fill_direction">Направление заполнения</string>

@@ -97,10 +97,12 @@ data class GlyphSettings(
     val chargeFullThreshold: Int = 100,
     val chargeCompleteTimerPreset: ChargeCompleteTimerPreset = ChargeCompleteTimerPreset.OFF,
     val customChargeCompleteTimerMinutes: Int = 30,
+    val keepGlyphOn: Boolean = false,
     val serviceMode: ServiceMode = ServiceMode.MANUAL
 ) {
     fun isChargeCompleteTimerEligible(battery: BatterySnapshot): Boolean {
-        return chargeCompleteAction != ChargeCompleteAction.TURN_OFF &&
+        return !keepGlyphOn &&
+            chargeCompleteAction != ChargeCompleteAction.TURN_OFF &&
             battery.isChargeComplete(this)
     }
 }
@@ -163,6 +165,14 @@ object GlyphStateReducer {
 
         if (serviceStopping) {
             return GlyphDecision(GlyphRenderTarget.Off, GlyphBlockReason.SERVICE_STOPPING)
+        }
+        if (settings.keepGlyphOn) {
+            return GlyphDecision(
+                GlyphRenderTarget.Battery(
+                    percent = snapshot.percent,
+                    settings = effectiveSettings(settings, snapshot.isPluggedIn)
+                )
+            )
         }
         if (timerExpired) {
             return GlyphDecision(GlyphRenderTarget.Off, GlyphBlockReason.TIMER_EXPIRED)

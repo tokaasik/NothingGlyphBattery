@@ -53,6 +53,7 @@ class SettingsStore(context: Context) {
         private val CHARGE_COMPLETE_TIMER_CONFIGURATION = stringPreferencesKey("charge_complete_timer_configuration")
         private val DEVELOPER_MODE = booleanPreferencesKey("developer_mode")
         private val SERVICE_MODE = stringPreferencesKey("service_mode")
+        private val KEEP_GLYPH_ON = booleanPreferencesKey("keep_glyph_on")
         private val SUPPORTED_CHARGE_THRESHOLDS = setOf(70, 80, 90, 100)
     }
 
@@ -95,6 +96,7 @@ class SettingsStore(context: Context) {
             } ?: ChargeCompleteTimerPreset.OFF,
             customChargeCompleteTimerMinutes =
                 (prefs[CUSTOM_CHARGE_COMPLETE_TIMER_MINUTES] ?: 30).coerceIn(1, 1440),
+            keepGlyphOn = prefs[KEEP_GLYPH_ON] ?: false,
             serviceMode = prefs[SERVICE_MODE]?.let { runCatching { ServiceMode.valueOf(it) }.getOrNull() }
                 ?: ServiceMode.MANUAL
         )
@@ -212,6 +214,10 @@ class SettingsStore(context: Context) {
 
     suspend fun updateServiceMode(mode: ServiceMode) {
         context.dataStore.edit { it[SERVICE_MODE] = mode.name }
+    }
+
+    suspend fun updateKeepGlyphOn(enabled: Boolean) {
+        context.dataStore.edit { it[KEEP_GLYPH_ON] = enabled }
     }
 
 }
