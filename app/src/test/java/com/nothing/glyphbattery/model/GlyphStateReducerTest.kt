@@ -24,7 +24,7 @@ class GlyphStateReducerTest {
     }
 
     @Test
-    fun `always-on Glyph bypasses off timers charging-only mode and charge completion`() {
+    fun `keep Glyph bypasses timers and charging-only mode below charge completion`() {
         val settings = GlyphSettings(
             keepGlyphOn = true,
             serviceMode = ServiceMode.CHARGING_ONLY,
@@ -34,14 +34,83 @@ class GlyphStateReducerTest {
 
         val decision = GlyphStateReducer.reduce(
             settings,
-            BatterySnapshot(100, isPluggedIn = false, isFullStatus = true),
+            BatterySnapshot(50, isPluggedIn = false, isFullStatus = false),
             timerExpired = true,
             chargeCompleteTimerExpired = true
         )
 
-        assertEquals(GlyphRenderTarget.Battery(100, settings), decision.target)
+        assertEquals(GlyphRenderTarget.Battery(50, settings), decision.target)
         assertNull(decision.blockReason)
         assertFalse(settings.isChargeCompleteTimerEligible(BatterySnapshot(100, true, true)))
+    }
+
+    @Test
+    fun `default charge limit triggers at 70 percent without Android full status`() {
+        val settings = GlyphSettings()
+
+        val atLimit = GlyphStateReducer.reduce(
+            settings,
+            BatterySnapshot(70, isPluggedIn = true, isFullStatus = false),
+            timerExpired = false
+        )
+        val aboveLimit = GlyphStateReducer.reduce(
+            settings,
+            BatterySnapshot(75, isPluggedIn = true, isFullStatus = false),
+            timerExpired = false
+        )
+        val belowLimit = GlyphStateReducer.reduce(
+            settings,
+            BatterySnapshot(69, isPluggedIn = true, isFullStatus = false),
+            timerExpired = false
+        )
+
+        assertTrue(atLimit.target is GlyphRenderTarget.ChargeComplete)
+        assertTrue(aboveLimit.target is GlyphRenderTarget.ChargeComplete)
+        assertTrue(belowLimit.target is GlyphRenderTarget.Battery)
+    }
+
+    @Test
+    fun `keep Glyph does not bypass configured charge completion action`() {
+        listOf(
+            ChargeCompleteAction.TURN_OFF,
+            ChargeCompleteAction.SINGLE_ZONE,
+            ChargeCompleteAction.ALL_ZONES
+        ).forEach { action ->
+            val settings = GlyphSettings(
+                keepGlyphOn = true,
+                chargeFullThreshold = 70,
+                chargeCompleteAction = action
+            )
+
+            val decision = GlyphStateReducer.reduce(
+                settings,
+                BatterySnapshot(70, isPluggedIn = true, isFullStatus = false),
+                timerExpired = true
+            )
+
+            assertEquals(action.name, GlyphRenderTarget.ChargeComplete(settings), decision.target)
+        }
+    }
+
+    @Test
+    fun `charge complete effect timer remains active when keep Glyph is enabled`() {
+        val settings = GlyphSettings(
+            keepGlyphOn = true,
+            chargeFullThreshold = 70,
+            chargeCompleteAction = ChargeCompleteAction.ALL_ZONES
+        )
+        val battery = BatterySnapshot(70, isPluggedIn = true, isFullStatus = false)
+
+        assertTrue(settings.isChargeCompleteTimerEligible(battery))
+        val decision = GlyphStateReducer.reduce(
+            settings,
+            battery,
+            timerExpired = false,
+            chargeCompleteTimerExpired = true
+        )
+
+        assertEquals(GlyphRenderTarget.Off, decision.target)
+        assertEquals(GlyphBlockReason.CHARGE_COMPLETE_TIMER_EXPIRED, decision.blockReason)
     }
 
     @Test
